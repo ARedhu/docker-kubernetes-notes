@@ -142,6 +142,256 @@ There are four main components you need to understand at this stage.
   Examples: containerd, CRI-O.
 
 
+| Section Break |
+| :--- |
+---
+
+---
+
+## 🖥️ Minikube and kubectl
+
+### 1. Why do we need Minikube?
+
+In production, companies generally run Kubernetes clusters on cloud infrastructure such as AWS, Google Cloud or Azure.
+
+But as developers, we don't want to purchase multiple servers or pay cloud charges just to learn Kubernetes.
+
+This is where Minikube comes into the picture.
+
+> **Minikube** is a tool that allows us to create and run a local Kubernetes cluster on our computer for learning, development and testing purposes.. By default, Minikube creates a single-node Kubernetes cluster where both the control plane and worker components run on the same node. It also supports multi-node clusters. But in production both the control plane and worker nodes generally works on seperate nodes/machines.
+
+![Kubernetes Cluster](./images/pic3.png)
+
+### 2. What is kubectl?
+
+> **kubectl** is a command-line tool used to communicate with and manage a Kubernetes cluster through its API Server.
+
+Remember how the Docker CLI communicates with the Docker daemon? Similarly, kubectl communicates with the Kubernetes API Server.
+
+
+
+---
+
+### Practical: Setting up Kubernetes Locally
+
+1. **Install Prerequisites:** Ensure **Docker Desktop** is installed and running, along with **`kubectl`** (the Kubernetes CLI).
+2. **Install Minikube:** Install Minikube via your package manager (e.g., `winget install -e --id Kubernetes.minikube` on Windows) and open a fresh terminal so the `PATH` updates.
+3. **Start the Cluster:** Launch Minikube using Docker as the driver: ` minikube start --driver=docker `
+
+###  Important commands
+
+| Command | Purpose |
+| :--- | :--- |
+| `minikube start` | Starts the local cluster |
+| `minikube stop` | Stops the local cluster |
+| `minikube delete` | Deletes the local cluster |
+| `minikube status` | Checks cluster status |
+| `minikube dashboard` | Opens the Kubernetes dashboard |
+| `kubectl get nodes` | Lists all nodes |
+| `kubectl get pods` | Lists pods in the current namespace |
+| `kubectl get pods -A` | Lists pods across all namespaces |
+| `kubectl cluster-info` | Displays cluster information |
+| `kubectl get namespaces` | Lists all namespaces |
+
+
+---
+
+### 📦 Pods vs. Containers & Scaling
+
+In Docker, we directly create and manage containers. However, in Kubernetes, we generally create Pods, and Kubernetes manages the containers inside them.
+<details>
+<summary><b>Why do we need Pods instead of directly managing containers?</b></summary>
+
+<br>
+
+Sometimes, an application requires multiple closely related containers to work together.
+For example, suppose your Student Service requires another container that collects and forwards its application logs as sidecar container. But remember one application container per Pod is the most common approach. Multiple containers should be placed inside a Pod only when they are closely dependent on each other.
+
+</details>
+
+<details>
+<summary><b>How does scaling work with Pods?</b></summary>
+
+<br>
+
+Suppose your Student Service receives significantly more requests than your Course Service.
+Instead of adding more Student Service containers inside an existing Pod, Kubernetes creates more replicas of the Student Service Pod. This is horizontal scaling.
+
+</details>
+
+**NOTE**: Two containers inside a single POD can communicate using localhost as they share the same resources (ip-address, memory etc.)
+
+---
+
+### Practical: Creating Your First Pod (Nginx)
+
+Using a simple `nginx` image first—with Docker Desktop and Minikube running—keeps the focus on Kubernetes basics before moving to Spring Boot apps.
+
+| Step | Action | Command | Notes                                                                   |
+| :--- | :--- | :--- |:------------------------------------------------------------------------|
+| **1** | Create Pod | `kubectl run my-pod --image=nginx` | Creates Pod with name `my-pod` from the `nginx` image                   |
+| **2** | List Pods | `kubectl get pods` | Shows running pods                                                      |
+| **3** | Inspect Pod | `kubectl describe pod my-pod` | Shows Pod IP, node, image, status, and events                           |
+| **4** | View Logs | `kubectl logs my-pod` | Prints container logs                                                   |
+| **5** | Access App | `kubectl port-forward pod/my-pod 8080:80` | Open `http://localhost:8080` for Nginx welcome page. (`Ctrl+C` to stop) |
+| **6** | Delete Pod | `kubectl delete pod my-pod` | Removes the Pod                                                         |
+
+
+
+
+### ⚙️ Imperative vs. Declarative Management
+
+There are two approaches to managing Kubernetes resources.
+
+| Aspect | Imperative approach | Declarative approach |
+| :--- | :--- | :--- |
+| **How it works** | Directly executing commands | Defining the desired state in YAML |
+| **Best suited for** | Useful for quick testing | Preferred for real-world projects |
+| **Example command** | `kubectl run` | `kubectl apply -f` |
+
+
+
+Create a file named pod.yaml.
+```yaml
+apiVersion: v1 # We can't change the version to anything. It depends on the type of pod we are creating. 
+kind: Pod # Like here we defined the type of pod we are creating.
+metadata: # we can change the things inside of metadata.
+  name: my-pod
+  labels:
+    app: nginx
+spec:
+  containers: # Here, it's an array of containers. But we prefer to keep only one and if needed then one sidecar.
+    - name: nginx-container
+      image: nginx
+      ports:
+        - containerPort: 80 # Port on which the container listens, it is not the outside world port. It is the container inside port.
+```
+Understanding the YAML structure is important because you will see a similar structure throughout Kubernetes.
+
+
+
+- To start the pod: `kubectl apply -f pod.yaml`
+- To delete the resource/pod using the same file: `kubectl delete -f pod.yaml`
+
+
+<details>
+<summary><b> ❓ What happens when a Pod crashes?</b></summary>
+
+<br>
+There is an important distinction here.
+If a container inside a Pod crashes, the Kubelet can restart the container according to its restart policy.
+
+However, if an entire standalone Pod is deleted or lost, Kubernetes does not automatically create a replacement Pod unless it is managed by an appropriate controller, such as a ReplicaSet.
+
+This is why, in real-world applications, we generally use Deployments instead of directly creating standalone Pods.
+
+</details>
+
+---
+
+## 🗂️ Namespaces
+
+When we want to separate things on the basis of environment(like dev, QA, production) then we can use namespace there. `namespace = environment` for most of the cases. Namespaces help organize environments, teams and projects.
+
+> **Namespace:** A Namespace is a mechanism in Kubernetes used to logically organize and separate resources within a single Kubernetes cluster.
+
+Think of Namespaces as folders on your computer.
+We can have a file named `student.java` inside two different folders without any naming conflict.
+Similarly, Kubernetes allows us to have two Pods with the same name, provided they belong to different Namespaces.
+
+![Kubernetes Cluster](./images/pic4.png)
+
+<details>
+<summary><b>❓ Can Pods from different Namespaces communicate?</b></summary>
+
+<br>
+
+**Yes, by default.** Namespaces give logical separation, not network isolation—so a Pod in one Namespace (like `dev`) can reach a service in another (like `prod`) unless restricted. Use **Network Policies** (when supported by your cluster network) to block or limit cross-namespace traffic.
+
+</details>
+
+---
+
+### ⚖️ Node vs. Namespace
+
+Do not confuse a Namespace with a Node.
+
+| Node | Namespace |
+| :--- | :--- |
+| Physical or virtual machine | Logical grouping of resources |
+| Provides CPU and memory | Organizes resources |
+| Runs Pods | Groups Pods and other resources |
+| Infrastructure-level concept | Organization-level concept |
+
+Pods belonging to the same Namespace can run on different Nodes. Similarly, a single Node can run Pods belonging to different Namespaces.
+
+
+### Default Namespaces in Kubernetes
+
+Whenever you create a Kubernetes cluster, some Namespaces are already available.
+
+| Namespace | Purpose                                                |
+| :--- |:-------------------------------------------------------|
+| `default` | Default location for user-created namespaced resources |
+| `kube-system` | Kubernetes system components etc.                      |
+
+
+<details>
+<summary><b>❓ Are all Kubernetes resources part of a Namespace?</b></summary>
+
+<br>
+No. Kubernetes resources are divided into two categories:
+
+| Namespaced resources   | Cluster-scoped resources |
+|:-----------------------| :--- |
+| Pods                   | Nodes |
+| Deployments            | Namespaces |
+| PersistentVolumeClaims | PersistentVolumes |
+
+</details>
+
+---
+
+###  Working with Namespaces
+
+| Action | Command |
+| :--- | :--- |
+| Create a Namespace | `kubectl create namespace dev` |
+| Create a Pod inside `dev` | `kubectl run my-pod --image=nginx -n dev` |
+| List Pods in a specific Namespace | `kubectl get pods -n dev` |
+| List Pods across all Namespaces | `kubectl get pods -A` |
+| Delete a Namespace | `kubectl delete namespace dev` |
+
+> ⚠️ **Important:** Deleting a Namespace also deletes the namespaced resources inside it, including **Pods**, **Deployments**, and **Services**. Be careful when executing this command.
+
+
+#### Declarative Way (YAML)
+
+Create `namespace.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dev
+````
+
+Apply it:
+
+```bash
+kubectl apply -f namespace.yaml
+```
+
+To create a Pod inside this Namespace using YAML, simply add the `namespace` field inside `metadata`.
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: my-pod
+  namespace: dev
+```
+
 
 
 
