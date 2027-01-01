@@ -393,5 +393,159 @@ metadata:
 ```
 
 
+| Section Break |
+| :--- |
+---
+
+## ReplicaSets and Deployments
+
+Standalone Pods have several limitations:
+- If an entire Pod is deleted, no replacement Pod is automatically created.
+- If a Node fails, the standalone Pod is not automatically recreated on another Node.
+- Maintaining multiple identical Pods manually is difficult.
+- Scaling the application becomes inconvenient.
+
+To solve these problems, Kubernetes provides **ReplicaSets**.
+
+### What is a ReplicaSet?
+
+A **ReplicaSet** is a Kubernetes resource that ensures a specified number of replica Pods are maintained at any given time.
+
+Suppose you want three instances of your Student Service running at all times. You create a ReplicaSet with the desired replica count of `3`. If one Pod is deleted, the ReplicaSet controller detects that only two Pods remain and creates a new Pod to restore the desired count. Similarly, if you change the desired count from `3` to `5`, it creates two additional Pods. This is how Kubernetes achieves Pod-level self-healing and horizontal scaling.
+
+![Kubernetes Cluster](./images/pic5.png)
+### Creating a ReplicaSet using YAML
+
+Create a file named `replicaset.yaml`:
+
+```yaml
+# API group and version for ReplicaSet (must be plural 'apps/v1', not 'app/v1')
+apiVersion: apps/v1
+
+# Type of Kubernetes resource to create
+kind: ReplicaSet
+
+# Metadata that identifies this ReplicaSet in the cluster
+metadata:
+  name: nginx-replicaset
+
+# Desired state specification for the ReplicaSet
+spec:
+  # Desired number of identical Pod replicas to keep running at all times
+  replicas: 3
+
+  # Selector tells the ReplicaSet which Pods belong to it and should be managed
+  selector:
+    matchLabels:
+      app: nginx
+
+  # Blueprint/template used by the ReplicaSet to create new Pods
+  template:
+    metadata:
+      # Labels applied to each created Pod (must match spec.selector.matchLabels)
+      labels:
+        app: nginx
+
+    # Specification for each Pod created from this template
+    spec:
+      # List of containers running inside each Pod
+      containers:
+        # Name of the container
+        - name: nginx-container
+          # Container image pulled from Docker Hub
+          image: nginx
+          # Ports exposed by the container
+          ports:
+            # Port the application listens on inside the container (singular 'containerPort')
+            - containerPort: 80
+```
+
+Three important new fields in this YAML:
+
+| Field      | Purpose |
+|:-----------| :--- |
+| `replicas` | Desired number of Pods |
+| `selector` | Identifies Pods that the ReplicaSet should manage |
+| `template` | Blueprint used to create new Pods |
+| `label`    | A key-value pair attached to a Kubernetes resource to identify or categorize it. |
+
+### Practical: Working with ReplicaSets
+
+*Prerequisite: Make sure your Minikube cluster is running.*
+
+| Step | Action | Command |
+| :--- | :--- | :--- |
+| **Step 1** | Create the ReplicaSet | `kubectl apply -f replicaset.yaml` |
+| **Step 2** | Verify the ReplicaSet | `kubectl get replicasets` |
+| **Step 3** | Check the Pods | `kubectl get pods` |
+| **Step 4** | Manually delete any one Pod *(replace with your actual Pod name)* | `kubectl delete pod nginx-replicaset-abc12` |
+| **Step 5** | Scale the ReplicaSet | `kubectl scale replicaset nginx-replicaset --replicas=5` |
+| **Step 6** | Clean up | `kubectl delete -f replicaset.yaml` |
+
+---
+
+## Deployments
+
+### Why Do We Need Deployments if We Already Have ReplicaSets?
+
+Suppose you have deployed **version 1** of your Student Service and now have **version 2** ready. You want to update all running Pods without unnecessarily interrupting the application, and you want to revert to **version 1** if version 2 has a bug.
+
+A **ReplicaSet** alone does not provide built-in rolling updates or rollout history and rollback management. **Deployments** solve this by managing ReplicaSets for you.
+
+### What is a Deployment?
+
+A **Deployment** is a Kubernetes resource that manages ReplicaSets and provides declarative application deployment, scaling, rolling updates, and rollbacks.
+![Kubernetes Cluster](./images/pic6.png)
+```text
+Deployment → ReplicaSet → Pods → Containers
+```
+
+When you create a Deployment:
+1. The **Deployment controller** creates a ReplicaSet.
+2. The **ReplicaSet controller** creates the required Pods.
+3. The **Scheduler** assigns Pods to Nodes.
+4. The **Kubelet** and **container runtime** start the containers.
+
+### Rolling Updates and Rollbacks
+
+#### Rolling Update
+Suppose three Pods of your Student Service are running **version 1**. When you update the Deployment to **version 2**, Kubernetes creates a new ReplicaSet and gradually scales it up while scaling down the old ReplicaSet.
+
+- Helps maintain application availability during updates.
+- The old ReplicaSet can remain available with zero running Pods so Kubernetes can retain rollout history.
+
+> **Note:** Rolling updates help achieve zero-downtime deployments, but proper readiness probes, sufficient resources, and application compatibility are also necessary.
+
+#### Rollback
+If you discover a bug in **version 2**, you can roll back the Deployment to the previous revision. Kubernetes restores the previous Pod template by scaling the appropriate ReplicaSets.
+
+### Creating a Deployment using YAML
+
+Create a file named `deployment.yaml`. It is similar to a ReplicaSet manifest, using `kind: Deployment` under `apiVersion: apps/v1`:
+
+
+### Practical: Working with Deployments
+
+*Prerequisite: Make sure your cluster (such as Minikube) is running.*
+
+| Step | Action | Command(s) |
+| :--- | :--- | :--- |
+| **Step 1** | Create the Deployment | `kubectl apply -f deployment.yaml` |
+| **Step 2** | Verify Deployment, ReplicaSet, and Pods | `kubectl get deployments`<br>`kubectl get replicasets`<br>`kubectl get pods` |
+| **Step 3** | Scale the Deployment | `kubectl scale deployment nginx-deployment --replicas=5` |
+| **Step 4** | Perform and monitor a rolling update | `kubectl set image deployment/nginx-deployment nginx-container=nginx:1.28`<br>`kubectl rollout status deployment/nginx-deployment`<br>`kubectl get rs` |
+| **Step 5** | Check rollout history | `kubectl rollout history deployment/nginx-deployment` |
+| **Step 6** | Perform a rollback | `kubectl rollout undo deployment/nginx-deployment` |
+| **Step 7** | Verify the restored image | `kubectl describe deployment nginx-deployment` |
+> **Best Practice:** For real-world projects, prefer updating your YAML manifest files in version control and applying them declaratively rather than relying exclusively on imperative commands, so your configuration files stay consistent with the cluster.
+
+
+
+
+
+
+
+
+
 
 
