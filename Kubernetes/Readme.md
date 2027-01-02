@@ -397,7 +397,7 @@ metadata:
 | :--- |
 ---
 
-## ReplicaSets and Deployments
+## 🔁 ReplicaSets and Deployments
 
 Standalone Pods have several limitations:
 - If an entire Pod is deleted, no replacement Pod is automatically created.
@@ -539,13 +539,245 @@ Create a file named `deployment.yaml`. It is similar to a ReplicaSet manifest, u
 | **Step 7** | Verify the restored image | `kubectl describe deployment nginx-deployment` |
 > **Best Practice:** For real-world projects, prefer updating your YAML manifest files in version control and applying them declaratively rather than relying exclusively on imperative commands, so your configuration files stay consistent with the cluster.
 
+| Section Break |
+| :--- |
+---
+
+## 🌐 Kubernetes Services
+
+### Why Do We Need Kubernetes Services?
+
+Suppose we have deployed our Student Service with three replica Pods. Each Pod receives its own IP address.
+
+Now we have several problems:
+- Every Pod has a different IP address.
+- When a Pod is replaced, its IP address may change. Also, it should automatically become accessible.
+- Requests need to be distributed among multiple replica Pods.
+
+We cannot keep updating the IP addresses in our API Gateway configuration whenever Pods are replaced.
+
+To solve these problems, Kubernetes provides **Services**.
+
+
+
+### What Is a Kubernetes Service?
+
+A **Service** is a Kubernetes resource that provides a stable network endpoint for accessing a group of Pods and distributes network traffic among their available endpoints.
+
+Instead of communicating directly with individual Pods, the API Gateway communicates using the Kubernetes Service.
+
+![Kubernetes Cluster](./images/pic7.png)
+
+### How Does a Service Identify Its Pods?
+
+Remember the **labels and selectors** concept from our ReplicaSet lesson? Kubernetes Services use the same concept to match target Pods.
+
+
+
+## Types of Kubernetes Services
+
+There are four main Service types in Kubernetes:
+
+| Service type | Purpose |
+| :--- | :--- |
+| `ClusterIP` | Internal cluster communication |
+| `NodePort` | Access through a Node's IP and port |
+| `LoadBalancer` | Access through an external load balancer |
+| `ExternalName` | Maps a Service name to an external DNS name |
+
+> **Important:** Remember our **Student Service** and **Course Service**—those two application microservices are different from the Kubernetes **Service** concept we are talking about here. Those microservices run inside containers inside Pods created via a Deployment. Separately, we create a Kubernetes Service for a group of Pods (for example, Student Service Pods) so other Pods in the same cluster can reach it via `ClusterIP`, or external traffic can reach it via `NodePort`. `ClusterIP` is the default Service type.
+
+---
+
+## NodePort YAML Example
+
+```yaml
+apiVersion: v1
+kind: Service
+
+metadata:
+  name: student-service
+  
+spec:
+  type: NodePort
+#  type: ClusterIP 
+  
+  selector:
+    app: student # matches Pods having the label "app: student" and provides a single stable internal endpoint for them
+  ports:
+    - port: 8080 # port exposed by the Kubernets Service for communication with other services
+      targetPort: 8081 # internal port on which the application service is listening inside the container
+      nodePort: 30080  # for external communication. 
+```
+
+> NodePort is build on top of ClusterIP so if we use NodePort, it will do the job of ClusterIP as well. 
+
+### Key Concepts
+
+- **Service Discovery** is the theoretical concept of dynamically finding service locations at runtime.
+- **Eureka** is a service registry where various application services register themselves and act as **Eureka clients**.
+- **OpenFeign** helps make HTTP/API requests between microservices cleanly using declarative interfaces.
+
+
+### Do We Still Need Eureka If We Use Kubernetes?
+
+**Not necessarily.** Kubernetes provides built-in service discovery and load balancing, so Eureka can often be removed when all your microservices are deployed inside Kubernetes.
+However, you can still use **OpenFeign** for making HTTP requests between microservices.
+
+Now only the API Gateway needs external exposure in this example. Student Service and Course Service remain internally accessible through ClusterIP Services.
+
+
+| Section Break |
+| :--- |
+---
 
 
 
 
+## Why Do We Need Persistent Storage?
+
+Self-healing of Pods does not mean self-healing of application data. Therefore, we need storage whose lifecycle is independent of the Pod.
 
 
 
+## 💾 PersistentVolume (PV)
+
+A **PersistentVolume (PV)** is a Kubernetes resource representing a piece of storage in the cluster whose lifecycle is independent of individual Pods.
+
+The underlying storage(means the actual disk/hardware to store data) can be provided by: local disk, AWS EBS, Azure disk, Google Persistent Disk, Network File System (NFS)
+
+Have you noticed one thing it is not the actual storage or disk or the hardware device. It simply represents that storage. Also it is independent of namespaces. It is common for the whole cluster.
+
+## PersistentVolumeClaim (PVC)
+A PersistentVolumeClaim (PVC) is simply a storage request from your app (like "give me 5 GiB of storage") that Kubernetes matches to a PersistentVolume without you having to worry about the underlying disk.
+
+![Kubernetes Cluster](./images/pic8.png)
+### Why Can't a Pod Directly Request a Physical Storage Disk?
+The separation between **PV** and **PVC** allows developers to work independently of the underlying storage infrastructure.
+
+
+There are two ways of providing PersistentVolumes:
+
+### 1. Static Provisioning
+An administrator manually creates a PV. A PVC then requests storage and binds to a suitable available PV.
+
+### 2. Dynamic Provisioning
+When a PVC requests storage, Kubernetes uses a configured `StorageClass` and storage provisioner to automatically provision the required volume.
+
+> Dynamic provisioning is commonly used in modern cloud-based Kubernetes environments.
 
 
 
+## What is a StorageClass?
+
+A **StorageClass** is a Kubernetes resource that defines how persistent storage should be dynamically provisioned.
+
+Different StorageClasses can represent different types of storage, such as: Standard disks, High-performance SSDs, Network storage
+
+Check the available StorageClasses in Minikube:
+
+```bash
+kubectl get storageclass
+```
+
+Minikube normally provides a default `StorageClass` named `standard`. If a suitable default `StorageClass` exists, you can create a PVC without manually creating a PV.
+
+
+## Access Modes
+
+Access modes describe how a persistent volume can be mounted.
+
+| Access Mode | Meaning |
+| :--- | :--- |
+| **ReadWriteOnce (RWO)** | Read and write from a single Node |
+| **ReadOnlyMany (ROX)** | Read-only from multiple Nodes |
+| **ReadWriteMany (RWX)** | Read and write from multiple Nodes |
+| **ReadWriteOncePod (RWOP)** | Read and write from a single Pod |
+
+*Not every storage provider supports every access mode.*
+
+> **Important:** `ReadWriteOnce` means a single **Node**, not necessarily a single Pod. Multiple Pods on the same Node may be able to access that volume.
+
+
+### Create a PersistentVolume
+
+Create a file named `pv.yaml`:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolume
+
+metadata:
+  name: demo-pv
+
+spec:
+  capacity:
+    storage: 1Gi # Amount of storage this volume provides (1 Gibibyte)
+
+  accessModes:
+    - ReadWriteOnce
+
+  # What happens to the data when the PVC using this PV is deleted:
+  # Retain = keep the volume and data so an admin can recover/clean it manually
+  persistentVolumeReclaimPolicy: Retain
+
+  # Links this PV to PVCs that ask for the same storageClassName ("manual")
+  storageClassName: manual
+
+  # Uses a folder on the Node's own filesystem as storage (good for local/Minikube demos)
+  hostPath:
+    path: /mnt/data/k8s-demo # Folder path on the Node where data will be stored
+    type: DirectoryOrCreate # Creates the folder automatically if it does not already exist
+```
+
+
+### Create a PersistentVolumeClaim
+
+Create a file named `pvc.yaml`:
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+
+metadata:
+  name: demo-pvc
+
+spec:
+  accessModes:
+    - ReadWriteOnce # it is not necessary to match but PV must have this access mode as well. As PV can have multiple access modes.
+
+  storageClassName: manual # this should match with the storageClassName of PV.
+
+  resources:
+    requests:
+      storage: 1Gi # Also PV must have greater than or equal to the requested storage. 
+```
+
+### Create a Pod That Uses the PVC
+
+Create a file named `pod.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Pod
+
+metadata:
+  name: storage-pod
+
+spec:
+  containers:
+    - name: busybox-container
+      image: busybox
+      command: ["sleep", "3600"] # Keeps the container alive for 3600 seconds (1 hour) so you can exec into it and test
+
+      volumeMounts:
+        - name: demo-storage # Must match the volume name defined under spec.volumes below
+          mountPath: /app/data # Directory path inside the container where the volume will appear
+
+  volumes:
+    - name: demo-storage # Logical volume name referenced by containers via volumeMounts
+      persistentVolumeClaim: # Name of the PersistentVolumeClaim (in the same namespace) to mount
+        claimName: demo-pvc # Must match with the name of pvc resource. 
+```
+
+Now we can create a file inside the pod. Delete the pod. And, then create a new pod. We will still be able to see the file because of Persistent Storage. 
